@@ -1,0 +1,8 @@
+/* Docs: docs/templates/nextjs-inbox.md */
+@import "tailwindcss";
+
+/* Let form controls and scrollbars follow the OS theme (Tailwind's `dark:` variant
+   already keys off prefers-color-scheme in v4). */
+:root {
+  color-scheme: light dark;
+}

@@ -2,15 +2,16 @@
 // The inbox list — a server component with NO database behind it. MailKite already
 // stores every message, so this page just reads `mk.listMessages()`.
 //
-// Freshness model: the page is statically rendered and cached (ISR); the webhook
-// route (app/api/mailkite/inbound/route.ts) calls `revalidatePath("/")` the moment
-// mail arrives, so new mail appears without polling. `revalidate` below is only the
-// staleness bound if a webhook is ever missed.
+// Per-user + always fresh: because this is a PUBLIC URL, the page is rendered per request
+// as the signed-in user (it reads their session cookie via `mkFromSession()`), never from a
+// shared static cache that could leak one account's mail to another. So there's no ISR here —
+// each load reflects the current mail. The webhook (app/api/mailkite/inbound/route.ts) is the
+// hook point for realtime/side effects, not a cache-buster.
 import Link from "next/link";
-import { mk, type GetMessageResponse, type MessageListItem } from "@/lib/mailkite";
+import { mkFromSession, type GetMessageResponse, type MessageListItem } from "@/lib/mailkite";
 import { formatWhen, snippet } from "@/lib/messages";
 
-export const revalidate = 300;
+export const dynamic = "force-dynamic";
 
 // One page of the newest mail. MailKite keeps the full history — paging/search live
 // in the dashboard (app.mailkite.dev); pass `before`/`limit` to listMessages if you
@@ -18,20 +19,18 @@ export const revalidate = 300;
 const PAGE_SIZE = 30;
 
 async function loadInbox(): Promise<{ rows: Array<MessageListItem & { snippet: string }> }> {
-  const page = (await mk().listMessages(undefined, PAGE_SIZE)) as MessageListItem[];
+  const mk = await mkFromSession();
+  const page = (await mk.listMessages(undefined, PAGE_SIZE)) as MessageListItem[];
   // listMessages returns both directions (replies you send are stored too) — an
   // inbox shows inbound only.
   const inbound = page.filter((m) => m.direction === "inbound");
   // The list endpoint omits bodies by design (its payload stays small), so snippets
   // come from one `getMessage` per row, fetched in parallel. ~30 small requests per
-  // *revalidation* — not per view, thanks to the ISR + webhook-revalidate model — is
-  // fine at starter scale. If your inbox is busy, persist your own snippet in the
-  // webhook route instead (that's the hook point for it).
+  // load; if your inbox is busy, persist your own snippet in the webhook route instead
+  // (that's the hook point for it).
   const rows = await Promise.all(
     inbound.map(async (m) => {
-      const detail = (await mk()
-        .getMessage(m.id)
-        .catch(() => null)) as GetMessageResponse | null;
+      const detail = (await mk.getMessage(m.id).catch(() => null)) as GetMessageResponse | null;
       return { ...m, snippet: detail ? snippet(detail.message) : "" };
     }),
   );
@@ -44,8 +43,8 @@ export default async function InboxPage() {
   try {
     ({ rows } = await loadInbox());
   } catch (e) {
-    // Also reached at build time before MAILKITE_API_KEY is set — the deploy still
-    // succeeds and the page tells you what's missing instead of crashing.
+    // If the token was rejected (e.g. the grant was revoked), surface it instead of
+    // crashing — the "Sign out" link in the header lets the user re-authorize.
     loadError = e instanceof Error ? e.message : "failed to load messages";
   }
 
@@ -58,7 +57,11 @@ export default async function InboxPage() {
             <code className="font-mono text-[13px]">{loadError}</code>
           </p>
           <p className="mt-2 text-sm text-zinc-500">
-            Check <code className="font-mono text-[13px]">MAILKITE_API_KEY</code> — setup steps are in the README.
+            Your session may have expired —{" "}
+            <a href="/api/auth/logout" className="text-blue-600 hover:underline dark:text-blue-400">
+              sign in again
+            </a>
+            .
           </p>
         </div>
       ) : rows.length === 0 ? (

@@ -1,15 +1,11 @@
 // Docs: docs/templates/nextjs-inbox.md
 // Webhook route tests. The route handler is a plain (Request) => Response function,
-// so we call it directly — no Next server needed. Only `next/cache` is mocked
-// (revalidatePath requires a live Next request store); signature verification runs
-// the REAL SDK check against real HMAC signatures, same scheme as the MailKite API:
-// header "t=<ms>,v1=<hex>", hex = HMAC-SHA256(secret, "<t>.<rawBody>").
+// so we call it directly — no Next server needed. Nothing to mock: signature
+// verification runs the REAL SDK check against real HMAC signatures, same scheme as
+// the MailKite API: header "t=<ms>,v1=<hex>", hex = HMAC-SHA256(secret, "<t>.<rawBody>").
 import crypto from "node:crypto";
-import { beforeEach, expect, test, vi } from "vitest";
-import { revalidatePath } from "next/cache";
+import { beforeEach, expect, test } from "vitest";
 import { POST } from "../app/api/mailkite/inbound/route";
-
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const SECRET = "whsec_mailkite_test";
 
@@ -43,7 +39,6 @@ function post(body: string, signature: string): Promise<Response> {
 
 beforeEach(() => {
   process.env.MAILKITE_WEBHOOK_SECRET = SECRET;
-  vi.mocked(revalidatePath).mockClear();
 });
 
 test("500s when MAILKITE_WEBHOOK_SECRET is not configured", async () => {
@@ -59,25 +54,21 @@ test("rejects a missing, forged, or tampered signature", async () => {
   expect((await post(body, sign(body, "whsec_wrong"))).status).toBe(401);
   // Valid signature over different bytes (tampered body).
   expect((await post(body + " ", sign(body))).status).toBe(401);
-
-  expect(revalidatePath).not.toHaveBeenCalled();
 });
 
-test("acks a signed email.received event and revalidates the inbox", async () => {
+test("acks a signed email.received event", async () => {
   const body = JSON.stringify(EVENT);
   const res = await post(body, sign(body));
 
   expect(res.status).toBe(200);
   expect(await res.text()).toBe('{"status":"ok"}'); // MailKite.replyOk()
   expect(res.headers.get("content-type")).toBe("application/json");
-  expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/");
 });
 
-test("acks other event types without revalidating", async () => {
+test("acks other event types too", async () => {
   const body = JSON.stringify({ ...EVENT, type: "email.test" });
   const res = await post(body, sign(body));
 
   expect(res.status).toBe(200);
   expect(await res.text()).toBe('{"status":"ok"}');
-  expect(revalidatePath).not.toHaveBeenCalled();
 });

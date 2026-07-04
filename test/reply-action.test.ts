@@ -5,10 +5,10 @@
 // we assert on instead).
 import { beforeEach, expect, test, vi } from "vitest";
 import { MailKiteError } from "mailkite";
-import { mk, type GetMessageResponse } from "@/lib/mailkite";
+import { mkFromSession, type GetMessageResponse } from "@/lib/mailkite";
 import { sendReply } from "../app/messages/[id]/actions";
 
-vi.mock("@/lib/mailkite", () => ({ mk: vi.fn() }));
+vi.mock("@/lib/mailkite", () => ({ mkFromSession: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -38,7 +38,7 @@ beforeEach(() => {
   getMessage.mockReset().mockResolvedValue(DETAIL);
   send.mockReset().mockResolvedValue({ id: "msg_out_1", status: "queued" });
   // Only the two methods the action touches — cast is confined to the test.
-  vi.mocked(mk).mockReturnValue({ getMessage, send } as unknown as ReturnType<typeof mk>);
+  vi.mocked(mkFromSession).mockResolvedValue({ getMessage, send } as unknown as Awaited<ReturnType<typeof mkFromSession>>);
 });
 
 function form(fields: Record<string, string>): FormData {

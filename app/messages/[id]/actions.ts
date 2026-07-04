@@ -7,7 +7,7 @@
 //   inReplyTo = the thread-root Message-ID, so the reply threads in their client.
 import { redirect } from "next/navigation";
 import { MailKiteError } from "mailkite";
-import { mk, type GetMessageResponse } from "@/lib/mailkite";
+import { mkFromSession, type GetMessageResponse } from "@/lib/mailkite";
 import { buildReply } from "@/lib/messages";
 
 export async function sendReply(formData: FormData): Promise<void> {
@@ -22,8 +22,9 @@ export async function sendReply(formData: FormData): Promise<void> {
   // try — it works by throwing, and a catch-all would swallow it).
   let error: string | undefined;
   try {
-    const { message } = (await mk().getMessage(id)) as GetMessageResponse;
-    await mk().send(buildReply(message, body));
+    const mk = await mkFromSession();
+    const { message } = (await mk.getMessage(id)) as GetMessageResponse;
+    await mk.send(buildReply(message, body));
   } catch (e) {
     error = e instanceof MailKiteError ? e.message : "send failed";
   }

@@ -1,22 +1,30 @@
 // Docs: docs/templates/nextjs-inbox.md
-// MailKite client + the API shapes this starter reads. Server-only — never import
-// from a client component (the API key must not reach the browser bundle).
+// MailKite client + the API shapes this starter reads. Server-only — never import from a client
+// component (the access token must not reach the browser bundle).
+//
+// There is NO API key here. Each request is authenticated as the SIGNED-IN USER: we read their
+// short-lived OAuth access token from the session cookie and construct the SDK with it, so the
+// inbox only ever shows a visitor their own mail. The SDK sends whatever you pass as
+// `Authorization: Bearer …`, and MailKite accepts an OAuth access token exactly like an API key.
 import { MailKite } from "mailkite";
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, parseSession } from "./session";
 
-let client: MailKite | undefined;
+/** A MailKite client bound to one user's OAuth access token. New per request — tokens differ per user. */
+export function mk(accessToken: string): MailKite {
+  return new MailKite(accessToken);
+}
 
 /**
- * Lazy singleton (vs. `export const mk = new MailKite(...)`) on purpose: constructing
- * at module scope would throw during `next build` before you've set MAILKITE_API_KEY.
- * Create a key at https://app.mailkite.dev (Settings → API keys).
+ * The SDK client for the currently signed-in user, read from the session cookie. Use this in
+ * Server Components and Server Actions. Middleware guarantees a valid session on every gated
+ * route, so the redirect here is only a defensive fallback (and keeps the type non-nullable).
  */
-export function mk(): MailKite {
-  const apiKey = process.env.MAILKITE_API_KEY;
-  if (!apiKey) {
-    throw new Error("MAILKITE_API_KEY is not set — add it to .env.local (see README)");
-  }
-  client ??= new MailKite(apiKey);
-  return client;
+export async function mkFromSession(): Promise<MailKite> {
+  const session = parseSession((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!session) redirect("/api/auth/login");
+  return mk(session.accessToken);
 }
 
 /**

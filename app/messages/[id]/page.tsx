@@ -4,9 +4,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MailKiteError } from "mailkite";
-import { mk, type GetMessageResponse } from "@/lib/mailkite";
+import { mkFromSession, type GetMessageResponse } from "@/lib/mailkite";
 import { formatWhen } from "@/lib/messages";
 import { sendReply } from "./actions";
+
+export const dynamic = "force-dynamic";
 
 export default async function MessagePage({
   params,
@@ -20,7 +22,8 @@ export default async function MessagePage({
 
   let res: GetMessageResponse;
   try {
-    res = (await mk().getMessage(id)) as GetMessageResponse;
+    const mk = await mkFromSession();
+    res = (await mk.getMessage(id)) as GetMessageResponse;
   } catch (e) {
     if (e instanceof MailKiteError && e.status === 404) notFound();
     throw e;
